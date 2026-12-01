@@ -1,0 +1,9 @@
+.git
+.gitignore
+bin/
+*.test
+*.out
+coverage/
+README.md
+.dockerignore
+**/*_test.go
