@@ -31,6 +31,8 @@ type CertMetadata struct {
 	KeyBits            int      `json:"keyBits,omitempty"`
 	SignatureAlgorithm string   `json:"signatureAlgorithm"`
 	IsCA               bool     `json:"isCA"`
+	TBSSHA256          string   `json:"-"`
+	PubKeySHA256       string   `json:"-"`
 }
 
 // IPProbeResult describes one resolved address. Pointer bools/ints are used so
@@ -55,12 +57,14 @@ type IPProbeResult struct {
 
 // ProbeResponse is the shared JSON shape used by the CLI and HTTP server.
 type ProbeResponse struct {
-	Hostname   string          `json:"hostname"`
-	Port       int             `json:"port"`
-	ObservedAt string          `json:"observedAt"`
-	Certs      []CertMetadata  `json:"certs"`
-	IPs        []IPProbeResult `json:"ips"`
-	Error      string          `json:"error,omitempty"`
+	Hostname            string          `json:"hostname"`
+	Port                int             `json:"port"`
+	ObservedAt          string          `json:"observedAt"`
+	Certs               []CertMetadata  `json:"certs"`
+	IPs                 []IPProbeResult `json:"ips"`
+	ResolvedNonPublicIP *bool           `json:"resolvedNonPublicIp,omitempty"`
+	IPsTruncated        bool            `json:"ipsTruncated,omitempty"`
+	Error               string          `json:"error,omitempty"`
 }
 
 // ProbeRequest is the HTTP server request body.

@@ -16,7 +16,7 @@ import (
 	"github.com/camamacheiro/certtide-cli/engine-go/tlsprobe"
 )
 
-const usage = "usage: certtide [version|probe <hostname> [--port 443] [--timeout 10s] [--renewal]|saml <metadata-url> [--timeout 10s]|agent --url <https://...> --target <host[:port]> [--once]|pse]"
+const usage = "usage: certtide [version|probe <hostname> [--port 443] [--timeout 10s] [--renewal]|audit [hosts...] [--file hosts.txt] [--format table|json] [--fail-on warning|critical|all|none]|saml <metadata-url> [--timeout 10s]|agent --url <https://...> --target <host[:port]> [--once]|pse]"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil, nil))
@@ -38,6 +38,8 @@ func run(args []string, stdout, stderr io.Writer, prober *tlsprobe.Prober, samlC
 		return 0
 	case "probe":
 		return runProbe(args[1:], stdout, stderr, prober)
+	case "audit":
+		return runAudit(args[1:], stdout, stderr, auditDeps{})
 	case "saml":
 		return runSAML(args[1:], stdout, stderr, samlClient)
 	case "agent":

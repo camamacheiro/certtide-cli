@@ -1165,3 +1165,99 @@ func TestProbeInternalModeStillBlocksMetadataLoopbackAndCGNAT(t *testing.T) {
 		t.Fatalf("internal mode dialed %v, want nothing", got)
 	}
 }
+
+func TestProbeResolvedNonPublicIPBeforeTruncation(t *testing.T) {
+	ca := newAuthority(t, "Synthetic Split Horizon CA", nil, 410, testNow.Add(-24*time.Hour), testNow.Add(24*time.Hour))
+	leaf := newLeaf(t, ca, 411, []string{"app.example.com"}, testNow.Add(-time.Hour), testNow.Add(time.Hour), nil)
+	server := startTLSServer(t, tlsCertificate(leaf))
+
+	dialTargets := make(map[string]string, 17)
+	pub17 := make([]netip.Addr, 0, 17)
+	for i := 1; i <= 17; i++ {
+		ip := fmt.Sprintf("1.1.1.%d", i)
+		pub17 = append(pub17, netip.MustParseAddr(ip))
+		dialTargets[pinnedAddr(ip, 443)] = server
+	}
+	dialer := newRecordingDialer(dialTargets)
+
+	t.Run("private and ULA answers beyond MaxIPs set resolvedNonPublicIp=true", func(t *testing.T) {
+		addrs := append([]netip.Addr(nil), pub17[:16]...)
+		addrs = append(addrs, netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("fc00::1"))
+		prober := NewProber(Prober{
+			Resolver:    &fakeResolver{addrs: addrs},
+			DialContext: dialer.dial,
+			RootCAs:     rootPool(ca.cert),
+			Now:         fixedNow,
+			MaxIPs:      16,
+		})
+		resp, err := prober.Probe(context.Background(), "app.example.com", 443, 2*time.Second)
+		if err != nil {
+			t.Fatalf("Probe: %v", err)
+		}
+		if len(resp.IPs) != 16 {
+			t.Fatalf("len(IPs) = %d, want 16", len(resp.IPs))
+		}
+		if !resp.IPsTruncated {
+			t.Fatal("IPsTruncated = false, want true")
+		}
+		if resp.ResolvedNonPublicIP == nil || !*resp.ResolvedNonPublicIP {
+			t.Fatalf("ResolvedNonPublicIP = %v, want true", resp.ResolvedNonPublicIP)
+		}
+		raw, err := json.Marshal(resp)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+		text := string(raw)
+		if !strings.Contains(text, `"resolvedNonPublicIp":true`) || !strings.Contains(text, `"ipsTruncated":true`) {
+			t.Fatalf("encoded JSON missing expected truncation flags: %s", text)
+		}
+	})
+
+	t.Run("all-public addresses beyond MaxIPs set resolvedNonPublicIp=false and ipsTruncated=true", func(t *testing.T) {
+		prober := NewProber(Prober{
+			Resolver:    &fakeResolver{addrs: pub17},
+			DialContext: dialer.dial,
+			RootCAs:     rootPool(ca.cert),
+			Now:         fixedNow,
+			MaxIPs:      16,
+		})
+		resp, err := prober.Probe(context.Background(), "app.example.com", 443, 2*time.Second)
+		if err != nil {
+			t.Fatalf("Probe: %v", err)
+		}
+		if len(resp.IPs) != 16 || !resp.IPsTruncated {
+			t.Fatalf("len(IPs)=%d IPsTruncated=%v, want 16/true", len(resp.IPs), resp.IPsTruncated)
+		}
+		if resp.ResolvedNonPublicIP == nil || *resp.ResolvedNonPublicIP {
+			t.Fatalf("ResolvedNonPublicIP = %v, want false", resp.ResolvedNonPublicIP)
+		}
+		raw, err := json.Marshal(resp)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+		text := string(raw)
+		if !strings.Contains(text, `"resolvedNonPublicIp":false`) || !strings.Contains(text, `"ipsTruncated":true`) {
+			t.Fatalf("encoded JSON missing expected all-public truncation flags: %s", text)
+		}
+	})
+
+	t.Run("untruncated public addresses set ipsTruncated=false and resolvedNonPublicIp=false", func(t *testing.T) {
+		prober := NewProber(Prober{
+			Resolver:    &fakeResolver{addrs: pub17[:2]},
+			DialContext: dialer.dial,
+			RootCAs:     rootPool(ca.cert),
+			Now:         fixedNow,
+			MaxIPs:      16,
+		})
+		resp, err := prober.Probe(context.Background(), "app.example.com", 443, 2*time.Second)
+		if err != nil {
+			t.Fatalf("Probe: %v", err)
+		}
+		if resp.IPsTruncated {
+			t.Fatal("IPsTruncated = true, want false")
+		}
+		if resp.ResolvedNonPublicIP == nil || *resp.ResolvedNonPublicIP {
+			t.Fatalf("ResolvedNonPublicIP = %v, want false", resp.ResolvedNonPublicIP)
+		}
+	})
+}

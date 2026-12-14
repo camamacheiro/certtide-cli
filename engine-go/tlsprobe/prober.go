@@ -214,7 +214,16 @@ func (p *Prober) Probe(ctx context.Context, hostname string, port int, timeout t
 		resp.Error = ErrNoAddresses
 		return resp, nil
 	}
+	nonPublic := false
+	for _, addr := range unique {
+		if !IsPublicIP(addr) {
+			nonPublic = true
+			break
+		}
+	}
+	resp.ResolvedNonPublicIP = &nonPublic
 	if len(unique) > p.MaxIPs {
+		resp.IPsTruncated = true
 		unique = unique[:p.MaxIPs]
 	}
 
@@ -424,6 +433,10 @@ func certificateMetadata(cert *x509.Certificate) (CertMetadata, string) {
 		SKI:                hex.EncodeToString(cert.SubjectKeyId),
 		SignatureAlgorithm: signatureAlgorithmName(cert.SignatureAlgorithm),
 		IsCA:               cert.IsCA,
+		TBSSHA256:          CanonicalTBSSHA256(cert),
+	}
+	if len(cert.RawSubjectPublicKeyInfo) > 0 {
+		meta.PubKeySHA256 = sha256Hex(cert.RawSubjectPublicKeyInfo)
 	}
 	meta.KeyAlgorithm, meta.KeyBits = keyAlgorithm(cert.PublicKey)
 	return meta, id
